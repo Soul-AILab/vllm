@@ -380,6 +380,9 @@ class SamplingTensors:
     presence_penalties: torch.Tensor
     frequency_penalties: torch.Tensor
     repetition_penalties: torch.Tensor
+    use_rases: torch.Tensor
+    win_sizes: torch.Tensor
+    tau_rs: torch.Tensor
     prompt_tokens: torch.Tensor
     output_tokens: torch.Tensor
 
@@ -400,6 +403,9 @@ class SamplingTensors:
         presence_penalties: list[float] = []
         frequency_penalties: list[float] = []
         repetition_penalties: list[float] = []
+        use_rases: list[bool] = []
+        win_sizes: list[int] = []
+        tau_rs: list[float] = []
         do_penalties = False
         do_top_p_top_k = False
         do_min_p = False
@@ -412,6 +418,9 @@ class SamplingTensors:
             p = sampling_params.presence_penalty
             f = sampling_params.frequency_penalty
             r = sampling_params.repetition_penalty
+            ras = sampling_params.use_ras
+            w = sampling_params.win_size
+            t = sampling_params.tau_r
             top_p = sampling_params.top_p
             min_p = sampling_params.min_p
 
@@ -430,7 +439,8 @@ class SamplingTensors:
                 do_min_p = True
             if not do_penalties and (abs(p) >= _SAMPLING_EPS
                                      or abs(f) >= _SAMPLING_EPS
-                                     or abs(r - 1.0) >= _SAMPLING_EPS):
+                                     or abs(r - 1.0) >= _SAMPLING_EPS
+                                     or ras):
                 do_penalties = True
 
             is_prompt = seq_group.is_prompt
@@ -447,6 +457,9 @@ class SamplingTensors:
                 presence_penalties += [0] * prefill_len
                 frequency_penalties += [0] * prefill_len
                 repetition_penalties += [1] * prefill_len
+                use_rases += [True] * prefill_len
+                win_sizes += [25] * prefill_len
+                tau_rs += [0.2] * prefill_len
 
             if seq_group.do_sample:
                 sample_lens = len(seq_group.sample_indices)
@@ -458,6 +471,9 @@ class SamplingTensors:
                 presence_penalties += [p] * sample_lens
                 frequency_penalties += [f] * sample_lens
                 repetition_penalties += [r] * sample_lens
+                use_rases += [ras] * sample_lens
+                win_sizes += [w] * sample_lens
+                tau_rs += [t] * sample_lens
 
         if do_penalties:
             for seq_group in sampling_metadata.seq_groups:
@@ -486,6 +502,9 @@ class SamplingTensors:
             presence_penalties,
             frequency_penalties,
             repetition_penalties,
+            use_rases,
+            win_sizes,
+            tau_rs,
             prompt_tokens,
             output_tokens,
             vocab_size,
@@ -504,6 +523,9 @@ class SamplingTensors:
         presence_penalties: list[float],
         frequency_penalties: list[float],
         repetition_penalties: list[float],
+        use_rases: list[bool],
+        win_sizes: list[int],
+        tau_rs: list[float],
         prompt_tokens: list[array],
         output_tokens: list[array],
         vocab_size: int,
@@ -568,6 +590,24 @@ class SamplingTensors:
         )
         repetition_penalties_t = torch.tensor(
             repetition_penalties,
+            device="cpu",
+            dtype=dtype,
+            pin_memory=pin_memory,
+        )
+        use_rases_t = torch.tensor(
+            use_rases,
+            device="cpu",
+            dtype=torch.bool,
+            pin_memory=pin_memory,
+        )
+        win_sizes_t = torch.tensor(
+            win_sizes,
+            device="cpu",
+            dtype=torch.int,
+            pin_memory=pin_memory,
+        )
+        tau_rs_t = torch.tensor(
+            tau_rs,
             device="cpu",
             dtype=dtype,
             pin_memory=pin_memory,

@@ -49,6 +49,15 @@ def get_token_bin_counts_and_mask(
     return bin_counts, mask
 
 
+def repetition_aware_sampling(input_ids, next_token_ids_b, window_size, thre):
+    window_size = min(window_size, input_ids.shape[1])
+    rep_num = (input_ids[:,-window_size:] == next_token_ids_b).sum().item() + 1
+    if rep_num >= window_size * thre:
+        return True
+    else:
+        return False
+
+
 def apply_penalties(logits: torch.Tensor, prompt_tokens_tensor: torch.Tensor,
                     output_tokens_tensor: torch.Tensor,
                     presence_penalties: torch.Tensor,

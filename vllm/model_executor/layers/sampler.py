@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 
 import vllm.envs as envs
-from vllm.model_executor.layers.utils import apply_penalties
+from vllm.model_executor.layers.utils import apply_penalties, repetition_aware_sampling
 from vllm.model_executor.sampling_metadata import (SamplingMetadata,
                                                    SamplingTensors,
                                                    SequenceGroupToSample)
@@ -216,6 +216,43 @@ class Sampler(nn.Module):
         self._do_top_p_top_k = do_top_p_top_k
         self._do_min_p = do_min_p
 
+
+    def repetition_aware_sampling(
+        self,
+        logits: torch.Tensor,
+        sampling_metadata: SamplingMetadata,
+        original_logits: SamplingMetadata,
+    ):
+        sampling_tensors = self._sampling_tensors
+        if sampling_tensors.use_rases[0]:
+            probs = torch.softmax(logits, dim=-1, dtype=torch.float)
+            logprobs = torch.log_softmax(logits, dim=-1, dtype=torch.float)
+
+            maybe_deferred_sample_results, maybe_sampled_tokens_tensor = _sample(
+                probs,
+                logprobs,
+                sampling_metadata,
+                sampling_tensors,
+                include_gpu_probs_tensor=self.include_gpu_probs_tensor,
+                modify_greedy_probs=self._should_modify_greedy_probs_inplace,
+            )
+
+            next_token_ids_b = [sample[0] for sample in maybe_deferred_sample_results]
+            next_token_ids_b = torch.tensor(next_token_ids_b, device=logits.device)
+            input_ids = torch.cat([sampling_tensors.prompt_tokens, sampling_tensors.output_tokens], dim=1)
+            if  sampling_tensors.prompt_tokens.numel() != 0:
+                is_origin = repetition_aware_sampling(input_ids, next_token_ids_b, sampling_tensors.win_sizes[0], sampling_tensors.tau_rs[0])
+                if is_origin:
+                    logits = original_logits
+                    # logger.info(f"input_ids shape: {input_ids.shape}, next tokens: {next_token_ids_b}")
+                    # print(f"top2: {logits.topk(2)}")
+                    # logits[0][next_token_ids_b.squeeze(-1)] = -100
+                # if input_ids.shape[1] == 458:
+                #     logger.info(f"input_ids shape: {input_ids.shape}, next tokens: {next_token_ids_b}")
+                #     print(f"top2: {logits.topk(2)}")
+        return logits
+
+
     def forward(
         self,
         logits: torch.Tensor,
@@ -260,6 +297,7 @@ class Sampler(nn.Module):
         do_top_p_top_k = self._do_top_p_top_k
         do_min_p = self._do_min_p
 
+        original_logits = logits.to(torch.float).clone()
         logits = _apply_min_tokens_penalty(logits, sampling_metadata)
 
         # Apply presence and frequency penalties.
@@ -281,6 +319,8 @@ class Sampler(nn.Module):
 
         if do_min_p:
             logits = _apply_min_p(logits, sampling_tensors.min_ps)
+
+        logits = self.repetition_aware_sampling(logits, sampling_metadata, original_logits)
 
         # We use float32 for probabilities and log probabilities.
         # Compute the probabilities.
