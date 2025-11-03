@@ -632,6 +632,9 @@ class SamplingTensors:
                                                          non_blocking=True),
             repetition_penalties=repetition_penalties_t.to(device=device,
                                                            non_blocking=True),
+            use_rases=use_rases_t.to(device=device, non_blocking=True),
+            win_sizes=win_sizes_t.to(device=device, non_blocking=True),
+            tau_rs=tau_rs_t.to(device=device, non_blocking=True),
             prompt_tokens=prompt_t.to(device=device, non_blocking=True),
             output_tokens=output_t.to(device=device, non_blocking=True),
         )
